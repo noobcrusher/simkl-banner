@@ -92,14 +92,44 @@ def fetch_data(client_id, user_id, token=None):
     return stats, recent
 
 
-def update_history(recent):
+def recent_from_history(client_id, token):
+    """Last watched titles from the user's library, newest first."""
+    import requests
+    from datetime import datetime, timedelta, timezone
+    params = {"client_id": client_id, **APP}
+    headers = {**UA, "Authorization": f"Bearer {token}"}
+    for days in (30, 365, None):
+        q = dict(params)
+        if days:
+            q["date_from"] = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        r = requests.get(f"{API}/sync/all-items/all/all", params=q, headers=headers, timeout=120)
+        if not r.ok:
+            print(f"all-items failed: {r.status_code} {r.text[:200]}")
+            return []
+        data = r.json() or {}
+        items = []
+        for bucket, key in (("movies", "movie"), ("shows", "show"), ("anime", "show")):
+            for e in data.get(bucket) or []:
+                block = e.get(key) or {}
+                if e.get("last_watched_at") and block.get("poster"):
+                    items.append({"id": (block.get("ids") or {}).get("simkl"), "title": block.get("title"),
+                                  "poster": block["poster"], "at": e["last_watched_at"]})
+        items.sort(key=lambda i: i["at"], reverse=True)
+        if len(items) >= MAX_POSTERS or days is None:
+            return items
+    return items
+
+
+def update_history(recent, watched=None):
     hist = []
     if HISTORY.exists():
         try:
             hist = json.loads(HISTORY.read_text(encoding="utf-8"))
         except ValueError:
             hist = []
-    if recent and recent.get("poster"):
+    if watched:
+        hist = watched + [h for h in hist if h.get("id") not in {w["id"] for w in watched}]
+    elif recent and recent.get("poster"):
         item = {"id": recent.get("id"), "title": recent.get("title"), "poster": recent["poster"]}
         hist = [h for h in hist if h.get("id") != item["id"]]
         hist.insert(0, item)
@@ -163,7 +193,13 @@ def render(summary, posters):
     d.rounded_rectangle((0, 0, W - 1, H - 1), 6, outline=BORDER, width=1)
 
     x = 20
-    d.text((x, 14), "SIMKL", font=font("bold", 17), fill=TEXT, spacing=0)
+    logo_path = ROOT / "logo.png"
+    if logo_path.exists():
+        logo = Image.open(logo_path).convert("RGBA")
+        logo = logo.resize((round(logo.width * 20 / logo.height), 20), Image.LANCZOS)
+        img.paste(logo, (x, 12), logo)
+    else:
+        d.text((x, 14), "SIMKL", font=font("bold", 17), fill=TEXT, spacing=0)
     d.text((x, 36), summary["total"], font=font("medium", 28), fill=ACCENT)
     d.text((x, 69), "total watched", font=font("regular", 11), fill=MUTED)
     d.text((x, 89), summary["counts"], font=font("regular", 12), fill=SUB)
@@ -198,9 +234,11 @@ def main():
         user_id = os.environ.get("SIMKL_USER_ID")
         if not client_id or not user_id:
             sys.exit("SIMKL_CLIENT_ID and SIMKL_USER_ID must be set")
-        stats, recent = fetch_data(client_id, user_id, access_token(client_id))
+        token = access_token(client_id)
+        stats, recent = fetch_data(client_id, user_id, token)
         summary = summarize(stats)
-        hist = update_history(recent)
+        watched = recent_from_history(client_id, token) if token else []
+        hist = update_history(recent, watched[:MAX_POSTERS])
         posters = [load_poster(h["poster"], (64, 96)) for h in hist]
     render(summary, posters).save(OUT, optimize=True)
     print(f"Wrote {OUT}")
