@@ -2,7 +2,8 @@ name: Update Simkl banner
 
 on:
   schedule:
-    - cron: "17 */4 * * *"
+    # 03:00 and 15:00 Asia/Dhaka (UTC+6)
+    - cron: "0 21,9 * * *"
   workflow_dispatch:
 
 permissions:
