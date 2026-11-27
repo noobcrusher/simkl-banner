@@ -2,7 +2,8 @@
 
 Env vars:
   SIMKL_CLIENT_ID  - Simkl developer client_id (required unless MOCK=1)
-  SIMKL_TOKEN      - user access token (required for unverified apps)
+  SIMKL_REFRESH_TOKEN - AUTH V2 refresh token (preferred; exchanged each run)
+  SIMKL_TOKEN      - user access token (alternative; expires after 7 days)
   SIMKL_USER_ID    - numeric Simkl user id
   MOCK=1           - render with sample data, no network
 """
@@ -57,6 +58,18 @@ def fmt_total(mins):
 def fmt_week(mins):
     h, m = divmod(int(mins), 60)
     return f"{h}h {m}m" if h else f"{m}m"
+
+
+def access_token(client_id):
+    refresh = os.environ.get("SIMKL_REFRESH_TOKEN")
+    if not refresh:
+        return os.environ.get("SIMKL_TOKEN")
+    import requests
+    r = requests.post(f"{API}/oauth2/token", headers=UA, timeout=30, data={
+        "grant_type": "refresh_token", "client_id": client_id, "refresh_token": refresh})
+    if not r.ok:
+        sys.exit(f"Token refresh failed: {r.status_code} {r.text[:200]}")
+    return r.json()["access_token"]
 
 
 def fetch_data(client_id, user_id, token=None):
@@ -185,7 +198,7 @@ def main():
         user_id = os.environ.get("SIMKL_USER_ID")
         if not client_id or not user_id:
             sys.exit("SIMKL_CLIENT_ID and SIMKL_USER_ID must be set")
-        stats, recent = fetch_data(client_id, user_id, os.environ.get("SIMKL_TOKEN"))
+        stats, recent = fetch_data(client_id, user_id, access_token(client_id))
         summary = summarize(stats)
         hist = update_history(recent)
         posters = [load_poster(h["poster"], (64, 96)) for h in hist]
