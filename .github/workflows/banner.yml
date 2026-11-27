@@ -23,7 +23,7 @@ jobs:
       - name: Render banner
         env:
           SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
-          SIMKL_TOKEN: ${{ secrets.SIMKL_TOKEN }}
+          SIMKL_REFRESH_TOKEN: ${{ secrets.SIMKL_REFRESH_TOKEN }}
           SIMKL_USER_ID: "1357159"
         run: python banner.py
       - name: Commit banner
